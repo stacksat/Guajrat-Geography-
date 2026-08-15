@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gujarat GIS Atlas - GPSC Dashboard</title>
+    
+    <!-- Fonts & Leaflet CSS -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        :root {
+            --primary: #0f172a;
+            --accent: #0284c7;
+            --surface: rgba(255, 255, 255, 0.95);
+            --border: #cbd5e1;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body, html { height: 100%; width: 100%; font-family: 'Inter', sans-serif; }
+        #map { height: 100vh; width: 100vw; background: #f8fafc; }
+        .leaflet-interactive, .leaflet-container { outline: none !important; }
+
+        /* Floating Dashboard Panel */
+        .dashboard-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: var(--surface);
+            width: 320px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+            border: 1px solid var(--border);
+            backdrop-filter: blur(8px);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .panel-header {
+            background: var(--primary);
+            color: white;
+            padding: 16px;
+            font-weight: 700;
+            font-size: 16px;
+            letter-spacing: 0.5px;
+        }
+
+        .panel-section {
+            padding: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        .panel-section:last-child { border-bottom: none; }
+
+        .section-title {
+            font-size: 12px;
+            text-transform: uppercase;
+            color: #64748b;
+            font-weight: 700;
+            margin-bottom: 12px;
+            letter-spacing: 0.5px;
+        }
+
+        /* Form Controls */
+        .control-group {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 14px;
+            color: var(--primary);
+            font-weight: 500;
+        }
+
+        select {
+            width: 100%;
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: white;
+            font-family: inherit;
+            font-size: 13px;
+            outline: none;
+            cursor: pointer;
+            margin-bottom: 10px;
+        }
+
+        input[type="range"] {
+            width: 120px;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+
+        /* Custom Checkboxes */
+        .checkbox-wrapper { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; font-weight: 500; margin-bottom: 8px;}
+        .checkbox-wrapper input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+
+        /* Tooltips & Labels */
+        .leaflet-tooltip {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            font-weight: 600;
+            color: var(--primary);
+            font-size: 13px;
+            border-radius: 6px;
+            padding: 6px 12px;
+        }
+        .river-tooltip { border: 1px solid #0284c7; color: #0369a1; font-weight: 700; }
+        .micro-tooltip { border: 1px solid #8b5cf6; color: #7c3aed; font-weight: 700; }
+        
+        /* Bottom Right Map Legend */
+        .info.legend {
+            background: var(--surface);
+            padding: 14px 16px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+            border: 1px solid var(--border);
+            backdrop-filter: blur(8px);
+            color: var(--primary);
+        }
+        .legend-title {
+            font-size: 12px;
+            font-weight: 700;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #64748b;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .legend-item:last-child { margin-bottom: 0; }
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            margin-right: 12px;
+            border: 1px solid rgba(0,0,0,0.15);
+        }
+        .micro-legend {
+            display: grid;
+            gap: 7px;
+            margin-top: 4px;
+        }
+
+        .micro-legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--primary);
+        }
+
+        .micro-legend-swatch {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+            border: 1px solid rgba(0,0,0,0.18);
+            flex: 0 0 14px;
+        }
+
+    </style>
+</head>
+<body>
+
+    <!-- Unified Dashboard Panel -->
+    <div class="dashboard-panel">
+        <div class="panel-header">GPSC Atlas Dashboard</div>
+        
+        <!-- Geographic Layers -->
+        <div class="panel-section">
+            <div class="section-title">Base Layers</div>
+            <label class="checkbox-wrapper">
+                <input type="checkbox" id="layerSoils" checked> NCERT Soil Regions
+            </label>
+            <label class="checkbox-wrapper">
+                <input type="checkbox" id="layerMicro"> Micro-Regions
+            </label>
+
+            <div id="microRegionControls" style="display:none; margin-top:12px;">
+                <div class="section-title" style="margin-bottom:8px;">Micro-Region Selector</div>
+                <select id="microRegionSelect">
+                    <option value="all">All Micro-Regions</option>
+                    <option value="ghed">Ghed</option>
+                    <option value="bhal">Bhal</option>
+                    <option value="banni">Banni</option>
+                    <option value="charotar">Charotar</option>
+                    <option value="Nalkanth">Nalkanth</option>
+                </select>
+
+                <div id="microLegend" class="micro-legend"></div>
+            </div>
+            <label class="checkbox-wrapper">
+                <input type="checkbox" id="layerRivers" checked> River Network
+            </label>
+        </div>
+
+        <!-- River Filters -->
+        <div class="panel-section">
+            <div class="section-title">Drainage Basins</div>
+            <select id="riverRegion">
+                <option value="all">All Major Rivers</option>
+                <option value="kutch">Kutch Region</option>
+                <option value="saurashtra">Saurashtra Region</option>
+                <option value="north">North Gujarat</option>
+                <option value="central">Central Gujarat</option>
+                <option value="south">South Gujarat</option>
+            </select>
+        </div>
+
+        <!-- Boundary Controls -->
+        <div class="panel-section">
+            <div class="section-title">Administrative Boundaries</div>
+            
+            <label class="checkbox-wrapper">
+                <input type="checkbox" id="layerDistricts" checked> Show Districts
+            </label>
+            <div class="control-group" style="margin-bottom: 12px;">
+                <span>District Border</span>
+                <input type="range" id="districtWeight" min="1" max="5" step="0.5" value="1.5">
+            </div>
+
+            <label class="checkbox-wrapper">
+                <input type="checkbox" id="layerTalukas"> Show Talukas
+            </label>
+            <div class="control-group">
+                <span>Taluka Border</span>
+                <input type="range" id="talukaWeight" min="0.2" max="3" step="0.2" value="0.8">
+            </div>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // ==========================================
+        // 1. INITIALIZE MAP & PANES
+        // ==========================================
+        const map = L.map('map', { zoomControl: false }).setView([22.2587, 71.1924], 7);
+        L.control.zoom({ position: 'topright' }).addTo(map);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            maxZoom: 18,
+            attribution: '© OpenStreetMap & CARTO'
+        }).addTo(map);
+
+        // Create Panes for strict layering (Z-Index control)
+        map.createPane('soilsPane'); map.getPane('soilsPane').style.zIndex = 400;
+        map.createPane('microPane'); map.getPane('microPane').style.zIndex = 410;
+        map.createPane('riversPane'); map.getPane('riversPane').style.zIndex = 420;
+        map.createPane('talukasPane'); map.getPane('talukasPane').style.zIndex = 425;
+        map.createPane('districtsPane'); map.getPane('districtsPane').style.zIndex = 430;
+
+        // Layer Groups
+        const soilsLayer = L.layerGroup().addTo(map);
+        const microLayer = L.layerGroup(); // Hidden by default
+        const riversLayer = L.layerGroup().addTo(map);
+        const talukasLayer = L.layerGroup(); 
+        const districtsLayer = L.layerGroup().addTo(map);
+
+        // ==========================================
+        // 2. UPSC / NCERT SOIL DICTIONARY & LEGEND
+        // ==========================================
+        const icatSoilLegend = {
+            'V': { name: 'Black Soil (Regur)', color: '#374151' },       
+            'J': { name: 'Alluvial Soil', color: '#4ade80' },            
+            'Y': { name: 'Arid Soil', color: '#fde047' },                
+            'Z': { name: 'Saline Soil', color: '#38bdf8' },              
+            'L': { name: 'Laterite Soil', color: '#ef4444' },            
+            'I': { name: 'Forest & Mountain Soil', color: '#78716c' },   
+            'B': { name: 'Red and Yellow Soil', color: '#b45309' },      
+            'R': { name: 'Coastal Alluvial Soil', color: '#fb923c' },    
+            'X': { name: 'Peaty / Marshy Soil', color: '#fca5a5' },      
+            'U': { name: 'Unclassified', color: '#d6d3d1' }
+        };
+
+        const legend = L.control({position: 'bottomright'});
+        legend.onAdd = function (map) {
+            const div = L.DomUtil.create('div', 'info legend');
+            let html = '<div class="legend-title">NCERT Soil Regions</div>';
+            
+            for (const key in icatSoilLegend) {
+                if (key === 'U' || key === 'X') continue; 
+                html += `
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: ${icatSoilLegend[key].color}"></div>
+                        <span>${icatSoilLegend[key].name}</span>
+                    </div>
+                `;
+            }
+            div.innerHTML = html;
+            return div;
+        };
+        legend.addTo(map);
+
+        // ==========================================
+        // 3. LOAD SOILS
+        // ==========================================
+        fetch('data/soils.geojson?v=' + Date.now())
+            .then(res => res.json())
+            .then(data => {
+                L.geoJSON(data, {
+                    pane: 'soilsPane', 
+                    style: function(feature) {
+                        const p = feature.properties || {};
+                        const soilKey = (p.DOMSOI || p.FAOSOIL || 'U').toString().charAt(0).toUpperCase();
+                        const soilInfo = icatSoilLegend[soilKey] || { color: '#cbd5e1' };
+
+                        return {
+                            color: '#ffffff',
+                            weight: 1,
+                            fillColor: soilInfo.color,
+                            fillOpacity: 0.65
+                        };
+                    },
+                    onEachFeature: function(feature, layer) {
+                        const p = layer.feature.properties || {};
+                        const code = p.DOMSOI || p.FAOSOIL || 'Unknown';
+                        const soilKey = code.toString().charAt(0).toUpperCase();
+                        const soilInfo = icatSoilLegend[soilKey] || { name: 'Unclassified Soil' };
+                        
+                        layer.bindTooltip(`<div class="soil-tooltip"><b>${soilInfo.name}</b></div>`, { sticky: true });
+                        layer.on('mouseover', e => e.target.setStyle({ fillOpacity: 0.85, weight: 1.5 }));
+                        layer.on('mouseout', e => e.target.setStyle({ fillOpacity: 0.65, weight: 1 }));
+                    }
+                }).addTo(soilsLayer);
+            }).catch(err => console.log("Soils loading error:", err));
+
+        // ==========================================
+        // 4. LOAD TALUKAS & HIGHLIGHT SLIDER
+        // ==========================================
+        let talukaDataRaw = null;
+
+        function renderTalukas(weight) {
+            talukasLayer.clearLayers();
+            if (!talukaDataRaw) return;
+
+            L.geoJSON(talukaDataRaw, {
+                pane: 'talukasPane',
+                style: {
+                    color: "#64748b",
+                    weight: weight,
+                    fillColor: "#ffffff",
+                    fillOpacity: 0.0 
+                },
+                onEachFeature: function(feature, layer) {
+                    const name = feature.properties.sdtname || feature.properties.name || "Taluka";
+                    layer.bindTooltip(name, { sticky: true });
+                    
+                    layer.on('mouseover', e => e.target.setStyle({ weight: weight + 1, color: '#38bdf8' }));
+                    layer.on('mouseout', e => e.target.setStyle({ weight: weight, color: '#64748b' }));
+                }
+            }).addTo(talukasLayer);
+        }
+
+        fetch('data/talukas.geojson?v=' + Date.now())
+            .then(res => res.json())
+            .then(data => {
+                talukaDataRaw = data;
+                renderTalukas(0.8);
+            }).catch(err => console.log("Talukas loading error:", err));
+
+        document.getElementById('talukaWeight').addEventListener('input', (e) => {
+            renderTalukas(parseFloat(e.target.value));
+        });
+
+        // ==========================================
+        // 5. LOAD DISTRICTS & HIGHLIGHT SLIDER
+        // ==========================================
+        let districtDataRaw = null;
+        
+        function renderDistricts(weight) {
+            districtsLayer.clearLayers();
+            if (!districtDataRaw) return;
+
+            L.geoJSON(districtDataRaw, {
+                pane: 'districtsPane', 
+                style: { 
+                    color: "#0f172a", 
+                    weight: weight, 
+                    fillColor: "#ffffff", 
+                    fillOpacity: 0.0 
+                },
+                onEachFeature: function (feature, layer) {
+                    const name = feature.properties.district || feature.properties.name || "Unknown";
+                    layer.bindTooltip(name, { sticky: true });
+                    layer.on('mouseover', e => e.target.setStyle({ weight: weight + 2, color: '#0284c7' }));
+                    layer.on('mouseout', e => e.target.setStyle({ weight: weight, color: '#0f172a' }));
+                }
+            }).addTo(districtsLayer);
+        }
+
+        fetch('data/districts.geojson?v=' + Date.now())
+            .then(res => res.json())
+            .then(data => {
+                districtDataRaw = data;
+                renderDistricts(1.5);
+            });
+
+        document.getElementById('districtWeight').addEventListener('input', (e) => {
+            renderDistricts(parseFloat(e.target.value));
+        });
+
+        // ==========================================
+        // 6. LOAD RIVERS
+        // ==========================================
+        const importantRivers = ['narmada', 'tapi', 'sabarmati', 'mahi', 'bhadar', 'shetrunji', 'machchhu', 'aji', 'banas', 'saraswati', 'rupen', 'damanganga', 'purna', 'ambika', 'auranga', 'kolak', 'kim', 'dhadhar', 'vatrak', 'meshwo', 'hathmati', 'mazam', 'khari', 'bhukhi', 'rukmavati', 'kankavati', 'nara', 'ozat', 'hiran', 'ghelo', 'kalubhar', 'sukbhadar', 'und', 'sukhi', 'orsang', 'karjan', 'mindhola', 'par', 'vishwamitri'];
+        const regionDistricts = {
+            kutch: ['kachchh', 'kutch'],
+            saurashtra: ['rajkot', 'jamnagar', 'porbandar', 'junagadh', 'amreli', 'bhavnagar', 'surendranagar', 'morbi', 'dwarka', 'gir', 'botad'],
+            north: ['banaskantha', 'patan', 'mahesana', 'mehsana', 'sabarkantha', 'gandhinagar', 'aravalli'],
+            central: ['ahmedabad', 'kheda', 'anand', 'panchmahal', 'dahod', 'vadodara', 'chhotaudepur', 'mahisagar'],
+            south: ['bharuch', 'narmada', 'surat', 'tapi', 'navsari', 'dang', 'valsad']
+        };
+
+        let rawRiverData = null;
+
+        function renderRivers(selectedRegion) {
+            riversLayer.clearLayers();
+            if (!rawRiverData) return;
+
+            L.geoJSON(rawRiverData, {
+                pane: 'riversPane',
+                filter: function(feature) {
+                    const p = feature.properties || {};
+                    const riverName = (p.rivname || p.name || p.ba_name || '').toLowerCase();
+                    const isImportant = importantRivers.some(r => riverName.includes(r));
+                    
+                    if (!isImportant) return false;
+                    if (selectedRegion === 'all') return true;
+
+                    const stDist = (p.st_loc_dst || '').toLowerCase();
+                    const enDist = (p.en_loc_dst || '').toLowerCase();
+                    const targetDistricts = regionDistricts[selectedRegion] || [];
+
+                    return targetDistricts.some(d => stDist.includes(d) || enDist.includes(d));
+                },
+                style: function(feature) {
+                    const name = ((feature.properties || {}).rivname || '').toLowerCase();
+                    const isMain = ['narmada', 'tapi', 'sabarmati', 'mahi'].some(m => name.includes(m));
+                    return { color: isMain ? "#0284c7" : "#0ea5e9", weight: isMain ? 3.5 : 2.0, opacity: 0.9 };
+                },
+                onEachFeature: function(feature, layer) {
+                    const p = feature.properties || {};
+                    const name = p.rivname || p.name || p.river || "River";
+                    layer.bindTooltip(name, { sticky: true, className: "river-tooltip" });
+                }
+            }).addTo(riversLayer);
+        }
+
+        fetch('data/rivers.geojson?v=' + Date.now())
+            .then(res => res.json())
+            .then(data => {
+                rawRiverData = data;
+                renderRivers('all'); 
+            }).catch(err => console.error("River loading error:", err));
+
+        document.getElementById('riverRegion').addEventListener('change', e => renderRivers(e.target.value));
+
+        // ==========================================
+        // 7. MICRO-REGIONS — COLOR CODED + SELECTOR
+        // ==========================================
+
+        // Each micro-region gets its own stable color.
+        // The matching is intentionally tolerant of spaces, hyphens and spelling
+        // variations in the GeoJSON property.
+        const microRegionConfig = {
+            ghed: {
+                name: "Ghed",
+                color: "#f97316",
+                aliases: ["ghed"]
+            },
+            bhal: {
+                name: "Bhal",
+                color: "#eab308",
+                aliases: ["bhal"]
+            },
+            banni: {
+                name: "Banni",
+                color: "#22c55e",
+                aliases: ["banni", "banni grassland"]
+            },
+            charotar: {
+                name: "Charotar",
+                color: "#3b82f6",
+                aliases: ["charotar"]
+            },
+            Nalkanth: {
+                name: "Nalkanth",
+                color: "#a855f7",
+                aliases: ["nalkanth", "nalkanth"]
+            }
+        };
+
+        let microRegionDataRaw = null;
+        let selectedMicroRegion = "all";
+
+        function normalizeMicroName(value) {
+            return String(value || "")
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, "");
+        }
+
+        function getMicroRegionKey(feature) {
+            const p = feature.properties || {};
+            const rawName =
+                p.layer ||
+                p.name ||
+                p.region ||
+                p.region_name ||
+                p.microregion ||
+                p.micro_region ||
+                "";
+
+            const normalized = normalizeMicroName(rawName);
+
+            for (const [key, cfg] of Object.entries(microRegionConfig)) {
+                if (cfg.aliases.some(alias => normalizeMicroName(alias) === normalized)) {
+                    return key;
+                }
+                if (cfg.aliases.some(alias => normalized.includes(normalizeMicroName(alias)))) {
+                    return key;
+                }
+            }
+
+            return null;
+        }
+
+        function renderMicroLegend() {
+            const legend = document.getElementById("microLegend");
+            legend.innerHTML = Object.entries(microRegionConfig)
+                .map(([key, cfg]) => `
+                    <div class="micro-legend-item">
+                        <span class="micro-legend-swatch" style="background:${cfg.color}"></span>
+                        <span>${cfg.name}</span>
+                    </div>
+                `)
+                .join("");
+        }
+
+        function renderMicroRegions(selected = "all", shouldFit = false) {
+            microLayer.clearLayers();
+            if (!microRegionDataRaw) return;
+
+            const visibleLayers = [];
+
+            L.geoJSON(microRegionDataRaw, {
+                pane: "microPane",
+
+                filter: function(feature) {
+                    const key = getMicroRegionKey(feature);
+
+                    // Ignore unknown features rather than giving them a misleading
+                    // micro-region color.
+                    if (!key) return false;
+
+                    return selected === "all" || selected === key;
+                },
+
+                style: function(feature) {
+                    const key = getMicroRegionKey(feature);
+                    const cfg = microRegionConfig[key];
+
+                    return {
+                        color: cfg.color,
+                        weight: selected === key ? 3.5 : 2.2,
+                        fillColor: cfg.color,
+                        fillOpacity: selected === key || selected === "all" ? 0.32 : 0.25,
+                        dashArray: "6, 6"
+                    };
+                },
+
+                onEachFeature: function(feature, layer) {
+                    const key = getMicroRegionKey(feature);
+                    const cfg = microRegionConfig[key];
+
+                    layer.bindTooltip(
+                        `<b>${cfg.name}</b>`,
+                        {
+                            sticky: true,
+                            className: "micro-tooltip"
+                        }
+                    );
+
+                    layer.bindPopup(
+                        `<div style="font-weight:700; color:${cfg.color};">${cfg.name}</div>`
+                    );
+
+                    layer.on("mouseover", e => {
+                        e.target.setStyle({
+                            fillOpacity: 0.55,
+                            weight: 4,
+                            color: cfg.color
+                        });
+                    });
+
+                    layer.on("mouseout", e => {
+                        e.target.setStyle({
+                            fillOpacity: selected === key || selected === "all" ? 0.32 : 0.25,
+                            weight: selected === key ? 3.5 : 2.2,
+                            color: cfg.color
+                        });
+                    });
+
+                    visibleLayers.push(layer);
+                }
+            }).addTo(microLayer);
+
+            // When a specific region is selected, zoom to it so it becomes
+            // useful as a learning map rather than just a color overlay.
+            if (shouldFit && visibleLayers.length > 0) {
+                const group = L.featureGroup(visibleLayers);
+                const bounds = group.getBounds();
+
+                if (bounds.isValid()) {
+                    map.fitBounds(bounds, {
+                        padding: [80, 80],
+                        maxZoom: 9
+                    });
+                }
+            }
+        }
+
+        function loadMicroRegions() {
+            fetch("data/microregions.geojson?v=" + Date.now())
+                .then(res => {
+                    if (!res.ok) throw new Error("Could not load microregions.geojson");
+                    return res.json();
+                })
+                .then(data => {
+                    microRegionDataRaw = data;
+                    renderMicroLegend();
+                    renderMicroRegions(selectedMicroRegion);
+                })
+                .catch(err => console.log("Micro-regions loading error:", err));
+        }
+
+        const microRegionSelect = document.getElementById("microRegionSelect");
+        const microRegionControls = document.getElementById("microRegionControls");
+
+        microRegionSelect.addEventListener("change", e => {
+            selectedMicroRegion = e.target.value;
+
+            if (microRegionDataRaw) {
+                renderMicroRegions(selectedMicroRegion, selectedMicroRegion !== "all");
+            }
+        });
+
+        // ==========================================
+        // 8. UI CHECKBOX TOGGLES
+        // ==========================================
+        document.getElementById('layerSoils').addEventListener('change', e => {
+            if (e.target.checked) {
+                map.addLayer(soilsLayer);
+                legend.addTo(map);
+            } else {
+                map.removeLayer(soilsLayer);
+                legend.remove();
+            }
+        });
+        document.getElementById('layerMicro').addEventListener('change', e => {
+            if (e.target.checked) {
+                map.addLayer(microLayer);
+                microRegionControls.style.display = "block";
+
+                if (!microRegionDataRaw) {
+                    loadMicroRegions();
+                }
+            } else {
+                map.removeLayer(microLayer);
+                microRegionControls.style.display = "none";
+            }
+        });
+        document.getElementById('layerRivers').addEventListener('change', e => {
+            e.target.checked ? map.addLayer(riversLayer) : map.removeLayer(riversLayer);
+        });
+        document.getElementById('layerDistricts').addEventListener('change', e => {
+            e.target.checked ? map.addLayer(districtsLayer) : map.removeLayer(districtsLayer);
+        });
+        document.getElementById('layerTalukas').addEventListener('change', e => {
+            e.target.checked ? map.addLayer(talukasLayer) : map.removeLayer(talukasLayer);
+        });
+    </script>
+</body>
+</html>
